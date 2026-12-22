@@ -1,0 +1,52 @@
+// THE LONG GAME. Save file, account levels, unlocks, loot filter, maps, backup codes. No engine code in here.
+(function (FH) {
+  const D = FH.D, M = FH.Meta = {}; const KEY = 'tanglewick.save', RUN = 'tanglewick.run';
+  const ls = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { } } };
+  const sum = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+  M.fresh = () => ({ v: 1, rev: 0, lvl: 1, xp: 0, lint: 0, hero: 'nettie', region: 'picnic', heroes: { nettie: 1, bunting: 1, hexabel: 1 }, bosses: {}, stash: [], eq: {}, tree: [], codex: { fuse: {}, react: {}, uniq: {}, mon: {}, skill: {} }, filter: { keep: 'magic', stats: [] }, set: { music: .7, sfx: .9, mute: false, fx: 1, left: false, buzz: true, nums: true }, map: { tier: 1, max: 1, mods: [], region: 'picnic', on: false }, shards: 0, final: 0, st: { runs: 0, wins: 0, kills: 0, knots: 0, best: 0, time: 0 }, tips: {}, heroWins: {} });
+  // Everything a save might lack gets filled from fresh(), so old saves keep loading as the game grows.
+  const fill = (a, b) => { for (const k in b) if (a[k] === undefined) a[k] = b[k]; else if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) fill(a[k], b[k]); return a; };
+  M.clean = s => { fill(s, M.fresh()); s.stash = s.stash.filter(i => i && D.SLOTS[i.slot]); s.stash.forEach(i => i.mods = (i.mods || []).filter(m => D.AFFIX[m.k])); s.tree = s.tree.filter(n => D.TREE[n]); if (!D.HEROES[s.hero]) s.hero = 'nettie'; s.map.mods = s.map.mods.filter(m => D.MAPMODS[m]); return s; };
+  const parse = t => { if (!t) return null; try { const i = t.indexOf('|'); if (i < 0 || sum(t.slice(i + 1)) !== t.slice(0, i)) return null; return JSON.parse(t.slice(i + 1)); } catch (e) { return null; } };
+  M.load = () => { const c = ['.a', '.b'].map(x => parse(ls.get(KEY + x))).filter(Boolean).sort((a, b) => b.rev - a.rev); M.s = M.clean(c[0] || M.fresh()); return M.s; };
+  let cloudT = 0; M.save = () => { const s = M.s; s.rev++; s.at = Date.now(); const j = JSON.stringify(s); M.ok = ls.set(KEY + (s.rev % 2 ? '.a' : '.b'), sum(j) + '|' + j); clearTimeout(cloudT); if (typeof setTimeout !== 'undefined' && M.cloud) cloudT = setTimeout(M.push, 1500); };
+  M.saveRun = sim => { if (!sim || sim.G.over) return M.clearRun(); const j = sim.freeze(); return ls.set(RUN, sum(j) + '|' + j); };
+  M.loadRun = () => { const g = parse(ls.get(RUN)); return g && g.v === 2 && D.HEROES[g.hero] && D.REGIONS[g.region] && g.sk.every(s => D.SKILLS[s.id]) ? g : null; };
+  M.clearRun = () => ls.del(RUN);
+  // Private second copy with the page itself, so clearing the browser does not lose everything.
+  M.connect = async cb => { try { if (!self.claude || !claude.use) return; const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return; M.doc = db.doc('data/users/' + id + '/saves/main'); const s = await M.doc.get(); if (s.metadata && s.metadata.fromCache && !s.exists) return; M.cloud = true; if (s.exists) { const d = s.data(), c = parse(d.t); if (c && c.rev > M.s.rev && (c.lvl > M.s.lvl || c.st.runs > M.s.st.runs)) { M.s = M.clean(c); M.save(); cb && cb(); return; } } M.push(); } catch (e) { M.cloud = false; } };
+  M.push = async () => { if (!M.doc || M.busy) return; M.busy = 1; try { const j = JSON.stringify(M.s); await M.doc.set({ t: sum(j) + '|' + j, lvl: M.s.lvl, at: Date.now() }); M.cloudAt = Date.now(); } catch (e) { } M.busy = 0; };
+  const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }, un = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const pipe = async (u, T) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(T)).arrayBuffer());
+  M.export = async () => { const j = JSON.stringify(M.s), t = new TextEncoder().encode(j), z = await pipe(t, new CompressionStream('deflate-raw')); return 'TANGLE1.' + sum(j) + '.' + b64(z); };
+  M.import = async code => { const p = code.replace(/\s+/g, '').split('.'); if (p[0] !== 'TANGLE1' || p.length !== 3) throw new Error('That does not look like a Tanglewick backup code.'); let j; try { j = new TextDecoder().decode(await pipe(un(p[2]), new DecompressionStream('deflate-raw'))); } catch (e) { throw new Error('The code is damaged or incomplete. Copy the whole thing and try again.'); } if (sum(j) !== p[1]) throw new Error('The code is damaged or incomplete. Copy the whole thing and try again.'); const rev = Math.max(M.s.rev, JSON.parse(j).rev); M.s = M.clean(JSON.parse(j)); M.s.rev = rev; M.save(); M.clearRun(); };
+
+  // ---- progression
+  M.need = n => Math.round(60 + 24 * Math.pow(n, 1.12));
+  M.MAXLVL = 45; M.points = () => M.s.lvl - 1 + Object.keys(M.s.bosses).length - M.s.tree.length;
+  M.SKILL_UN = { snips: 2, kettle: 3, moths: 4, cloud: 5 };
+  M.RUNE_UN = { baton: 2, eureka: 2, handme: 3, slipknot: 3, bound: 3, ouch: 4, snowball: 4, boomerang: 5, vacuum: 5, cull: 6, hexed: 6, sticky: 7 };
+  M.skills = () => D.BASE_SKILLS.filter(k => (M.SKILL_UN[k] || 1) <= M.s.lvl || D.HEROES[M.s.hero].start === k);
+  M.runes = () => Object.keys(D.RUNES).filter(k => (M.RUNE_UN[k] || 1) <= M.s.lvl);
+  M.unlocksAt = n => Object.keys(M.SKILL_UN).filter(k => M.SKILL_UN[k] === n).map(k => ({ t: 'New skill', n: D.SKILLS[k].name, i: icon(k) })).concat(Object.keys(M.RUNE_UN).filter(k => M.RUNE_UN[k] === n).map(k => ({ t: 'New rune', n: D.RUNES[k].name, i: 'rune_' + k })));
+  const icon = M.icon = k => { const i = D.SKILLS[k].icon; return D.SKILLS[k].fused ? 'fx_' + k : { pins: 'pins', buttons: 'buttons', bobbin: 'bob', puppets: 'puppet', moths: 'mothp', cloud: 'cloud' }[i] || 'icon_' + i; };
+  M.loadout = () => { const s = M.s, stats = [], flags = []; for (const k in s.eq) { const it = s.eq[k]; if (!it) continue; stats.push(FH.Items.stats(it)); if (it.u) flags.push(D.UNIQUES[it.u].flag); } s.tree.forEach(n => { const N = D.TREE[n]; stats.push(N.stats); if (N.flag) flags.push(N.flag); }); return { stats, flags }; };
+  M.canTake = n => { const t = M.s.tree, N = D.TREE[n]; if (!n || t.includes(n)) return false; if (N.ex && t.includes(N.ex)) return false; return N.links.some(l => l === 0 || t.includes(l)); };
+  M.canDrop = n => { const t = M.s.tree.filter(q => q !== n), seen = new Set([0]), st = [0]; while (st.length) for (const l of D.TREE[st.pop()].links) if (t.includes(l) && !seen.has(l)) { seen.add(l); st.push(l); } return t.every(q => seen.has(q)); };
+  M.mapsOpen = () => ['basket', 'zip', 'diva'].every(b => M.s.bosses[b]);
+  M.maxMods = () => Math.min(5, 1 + Math.floor((M.s.map.tier + 2) / 3));
+  M.modsToClimb = t => Math.min(4, Math.floor((t + 1) / 3));
+  M.reward = (tier, mods) => 1 + tier * .16 + (mods || []).reduce((a, m) => a + D.MAPMODS[m].rew, 0);
+  M.runOpts = () => { const s = M.s, L = M.loadout(), map = s.map.on && M.mapsOpen(); return { hero: s.hero, region: map ? s.map.region : s.region, tier: map ? s.map.tier : 0, mods: map ? s.map.mods.slice() : [], stats: map ? L.stats.concat([{ luck: M.reward(s.map.tier, s.map.mods) - 1, xpmore: s.map.tier * .015 }]) : L.stats, flags: L.flags, skills: M.skills(), runes: M.runes(), keys: s.st.runs > 0 || s.lvl > 1, len: map && s.map.region === 'seam' ? 330 : 600 }; };
+  M.keeps = it => { const f = M.s.filter, o = ['normal', 'magic', 'rare', 'unique']; if (it.rar === 'unique') return true; if (o.indexOf(it.rar) >= o.indexOf(f.keep)) return !f.stats.length || it.rar === 'rare' && f.keep !== 'rare' || it.mods.some(m => f.stats.includes(m.k)); return false; };
+  M.salvage = it => Math.round(D.RARITY[it.rar].salv * (1 + it.il * .15));
+  M.addItem = it => { const s = M.s; it.nu = 1; s.stash.push(it); if (it.u) s.codex.uniq[it.u] = 1; let lint = 0; while (s.stash.length > D.STASH) { let w = -1, wp = 1e9; s.stash.forEach((q, i) => { const p = FH.Items.power(q) + (q.rar === 'unique' ? 500 : 0) + (q.fav ? 900 : 0); if (p < wp) { wp = p; w = i; } }); lint += M.salvage(s.stash.splice(w, 1)[0]); } s.lint += lint; };
+  M.finish = G => { // bank a finished run
+    const s = M.s, out = { won: !!G.won, t: G.t, kills: G.kills, knots: G.knots, best: G.best, kept: [], salv: 0, lint: 0, ups: [], news: [], recipes: [] }; const rew = G.tier ? M.reward(G.tier, G.mods) : 1; const boss = D.REGIONS[G.region].boss;
+    const min = G.t / 60 * 600 / G.len; let xp = (min * 9 + Math.min(70, G.kills / 260) + (G.won ? 70 : 0)) * rew * (1 + (G.tier || 0) * .06); if (G.won && !s.bosses[boss]) xp += 90; out.xp = Math.round(xp); s.xp += out.xp; out.from = s.lvl;
+    while (s.lvl < M.MAXLVL && s.xp >= M.need(s.lvl)) { s.xp -= M.need(s.lvl); s.lvl++; out.ups.push(s.lvl); out.news = out.news.concat(M.unlocksAt(s.lvl)); }
+    out.lint = Math.round(G.lint * rew + min * 3 + 5); G.loot.forEach(it => { if (M.keeps(it)) { M.addItem(it); out.kept.push(it); } else out.salv += M.salvage(it); }); s.lint += out.lint + out.salv;
+    if (G.won) { s.st.wins++; s.heroWins[G.hero] = (s.heroWins[G.hero] || 0) + 1; if (!s.bosses[boss]) { s.bosses[boss] = 1; out.first = boss; const rb = ['basket', 'zip', 'diva'].filter(b => s.bosses[b]).length; if (rb >= 1 && !s.heroes.felix) { s.heroes.felix = 1; out.hero = 'felix'; } if (rb >= 2 && !s.heroes.jasper) { s.heroes.jasper = 1; out.hero = 'jasper'; } if (rb === 3) out.maps = 1; if (s.region === G.region) { const nx = { picnic: 'denim', denim: 'wardrobe' }[G.region]; if (nx) s.region = nx; } } if (G.tier && G.region !== 'seam') { if (G.tier >= s.map.max && s.map.max < D.MAXTIER && G.mods.length >= M.modsToClimb(G.tier)) { s.map.max = Math.min(D.MAXTIER, G.tier + 1); out.tierUp = s.map.max; } const sh = G.mods.reduce((a, m) => a + D.MAPMODS[m].rew, 0) >= .6 ? 2 : 1; s.shards += sh; out.shards = sh; } if (G.region === 'seam') { s.final = Math.max(s.final, G.tier || 1); out.final = 1; if (!G.loot.some(i => i.rar === 'unique')) { const it = FH.Items.make('unique', 14, Math.random); M.addItem(it); out.kept.push(it); } } }
+    for (const k in G.seen) if (!s.codex.react[k]) { s.codex.react[k] = 1; } s.st.runs++; s.st.kills += G.kills; s.st.knots += G.knots; s.st.best = Math.max(s.st.best, G.best); s.st.time += G.t; M.clearRun(); M.save(); return out;
+  };
+})(globalThis.FH);

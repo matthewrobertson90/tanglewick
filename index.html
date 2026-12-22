@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tanglewick</title>
+<meta name="claude:search" content="Tanglewick is a top-down auto-battler game for phones in a hand-stitched felt world. The player drags one thumb to steer a hero who trails a thread, and drawing a loop around monsters ties a Knot that fires every skill inside it. Runs last about eleven minutes with skills, runes, keystones, fusions, loot, crafting, a passive tree and maps. Similar genre names: survivors game, bullet heaven, action roguelite.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1a1030">
+<meta name="description" content="A free, hand-stitched survivors game for your phone. Draw loops around monsters to tie them in Knots.">
+<meta property="og:title" content="Tanglewick">
+<meta property="og:description" content="The world is coming undone. Tie it up.">
+<meta property="og:url" content="https://matthewrobertson90.github.io/tanglewick/">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://matthewrobertson90.github.io/tanglewick/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="ui"><div class="sheet" id="boot" style="align-items:center;justify-content:center"><h1 style="font-size:44px;color:#ffd84a">Tanglewick</h1><p>Threading the needle...</p></div></div>
+<script src="js/data_build.js"></script>
+<script src="js/data_world.js"></script>
+<script src="js/data_loot.js"></script>
+<script src="js/items.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/meta.js"></script>
+<script src="js/art.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/ui_run.js"></script>
+<script src="js/ui_hub.js"></script>
+<script src="js/main.js"></script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});</script>
+</body>
+</html>

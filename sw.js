@@ -1,0 +1,5 @@
+// Newest version when online, last saved copy when offline.
+const CACHE='tanglewick-v1',FILES=["./", "style.css", "manifest.webmanifest", "icon-192.png", "js/art.js", "js/audio.js", "js/data_build.js", "js/data_loot.js", "js/data_world.js", "js/engine.js", "js/items.js", "js/main.js", "js/meta.js", "js/render.js", "js/ui_hub.js", "js/ui_run.js", "fonts/nunito.woff2", "fonts/titan.woff2"];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('tanglewick-')&&n!==CACHE).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;e.respondWith(fetch(e.request).then(r=>{if(r.ok){const q=r.clone();e.waitUntil(caches.open(CACHE).then(c=>c.put(e.request,q)))}return r}).catch(()=>caches.match(e.request,{ignoreSearch:true}).then(m=>m||(e.request.mode==='navigate'?caches.match('./'):Response.error()))))});
